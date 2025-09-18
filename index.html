@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PVGIS Solar Profile Generator</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            width: 100%;
+            margin-top: 20px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .status {
+            margin-top: 20px;
+            padding: 10px;
+            border-radius: 4px;
+            display: none;
+        }
+        .status.loading {
+            background-color: #e3f2fd;
+            color: #1976d2;
+            border: 1px solid #1976d2;
+        }
+        .status.error {
+            background-color: #ffebee;
+            color: #c62828;
+            border: 1px solid #c62828;
+        }
+        .status.success {
+            background-color: #e8f5e8;
+            color: #2e7d32;
+            border: 1px solid #2e7d32;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PVGIS Solar Profile Generator</h1>
+
+        <form id="solarForm">
+            <div class="form-group">
+                <label for="latitude">Latitude (°):</label>
+                <input type="number" id="latitude" step="0.0001" placeholder="e.g. 52.5200" required>
+            </div>
+
+            <div class="form-group">
+                <label for="longitude">Longitude (°):</label>
+                <input type="number" id="longitude" step="0.0001" placeholder="e.g. 13.4050" required>
+            </div>
+
+            <div class="form-group">
+                <label for="arraySize">Array Size (kW):</label>
+                <input type="number" id="arraySize" step="0.1" placeholder="e.g. 10.0" required>
+            </div>
+
+            <div class="form-group">
+                <label for="tiltAngle">Tilt Angle (°):</label>
+                <input type="number" id="tiltAngle" step="0.1" placeholder="e.g. 35.0" required>
+            </div>
+
+            <div class="form-group">
+                <label for="azimuth">Azimuth (°):</label>
+                <input type="number" id="azimuth" step="0.1" placeholder="e.g. 0" required>
+            </div>
+
+            <button type="submit" id="generateBtn">Generate Solar Profile CSV</button>
+        </form>
+
+        <div id="status" class="status"></div>
+    </div>
+
+    <script>
+        const form = document.getElementById('solarForm');
+        const statusDiv = document.getElementById('status');
+        const generateBtn = document.getElementById('generateBtn');
+
+        function showStatus(message, type = 'loading') {
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.style.display = 'block';
+        }
+
+        function hideStatus() {
+            statusDiv.style.display = 'none';
+        }
+
+        // Download CSV file from server response
+        function downloadCSV(csvContent, filename) {
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+
+            if (link.download !== undefined) {
+                const url = URL.createObjectURL(blob);
+                link.setAttribute('href', url);
+                link.setAttribute('download', filename);
+                link.style.visibility = 'hidden';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+        }
+
+        // Main function to call server API
+        async function generateSolarProfile(lat, lon, peakPower, angle, aspect) {
+            const response = await fetch('/api/generate-solar-profile', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    lat: lat,
+                    lon: lon,
+                    peakPower: peakPower,
+                    angle: angle,
+                    aspect: aspect
+                })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || `Server error: ${response.status}`);
+            }
+
+            const data = await response.json();
+            return data;
+        }
+
+        // Handle form submission
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const lat = parseFloat(document.getElementById('latitude').value);
+            const lon = parseFloat(document.getElementById('longitude').value);
+            const peakPower = parseFloat(document.getElementById('arraySize').value);
+            const angle = parseFloat(document.getElementById('tiltAngle').value);
+            const aspect = parseFloat(document.getElementById('azimuth').value);
+
+            generateBtn.disabled = true;
+            showStatus('Generating solar profile...');
+
+            try {
+                // Call server API to generate profile
+                const response = await generateSolarProfile(lat, lon, peakPower, angle, aspect);
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Unknown server error');
+                }
+
+                showStatus('Processing complete, downloading CSV...');
+
+                // Download CSV from server response
+                downloadCSV(response.data, response.filename);
+
+                showStatus(`CSV file downloaded successfully! (${response.datapoints} data points)`, 'success');
+
+            } catch (error) {
+                console.error('Error:', error);
+                showStatus(`Error: ${error.message}`, 'error');
+            } finally {
+                generateBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
